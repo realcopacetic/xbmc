@@ -9,6 +9,7 @@
 #pragma once
 
 #include "guilib/Shader.h"
+#include "rendering/CornerMaskGL.h"
 
 #include <string>
 
@@ -72,6 +73,7 @@ protected:
   GLint m_hQuadRect{-1};
   GLint m_hQuadClip{-1};
   GLint m_hTexSwap{-1};
+  CCornerMaskUniforms m_cornerMasks;
 
   const GLfloat *m_proj;
   const GLfloat *m_model;

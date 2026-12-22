@@ -33,4 +33,8 @@ void main()
 #endif
 
   gl_FragColor.rgb *= m_sdrPeak;
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor.a *= cornerMask();
+#endif
 }

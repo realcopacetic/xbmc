@@ -14,6 +14,9 @@
 */
 
 #include "GUIControlGroup.h"
+#include "windowing/GraphicContext.h"
+
+#include <array>
 
 class CGUIControlGroupMask : public CGUIControlGroup
 {
@@ -31,7 +34,14 @@ public:
   void UpdateInfo(const CGUIListItem* item) override;
   EVENT_RESULT SendMouseEvent(const CPoint& point, const KODI::MOUSE::CMouseEvent& event) override;
 
+  /*! \brief Round the mask: top left, top right, bottom right, bottom left. */
+  void SetCornerRadii(const std::array<float, 4>& radii) { m_cornerRadii = radii; }
+
 private:
+  bool HasCorners() const;
+  CornerMask MakeCornerMask() const;
+
+  std::array<float, 4> m_cornerRadii{};
   STENCIL_LAYER m_stencilLayer{STENCIL_LAYER::NONE};
   const CGUIListItem* m_item{nullptr};
 };

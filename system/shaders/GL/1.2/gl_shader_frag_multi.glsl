@@ -17,4 +17,8 @@ varying vec2 m_cord1;
 void main()
 {
   gl_FragColor = texture2D(m_samp0, m_cord0) * texture2D(m_samp1, m_cord1);
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor.a *= cornerMask();
+#endif
 }

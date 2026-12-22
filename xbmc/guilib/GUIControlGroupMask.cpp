@@ -12,9 +12,12 @@
 #include "ServiceBroker.h"
 #include "guilib/GUIControl.h"
 #include "guilib/GUIControlGroup.h"
+#include "rendering/RenderSystem.h"
 #include "utils/Geometry.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+
+#include <algorithm>
 
 using namespace KODI;
 
@@ -26,7 +29,8 @@ CGUIControlGroupMask::CGUIControlGroupMask(
 }
 
 CGUIControlGroupMask::CGUIControlGroupMask(const CGUIControlGroupMask& control)
-  : CGUIControlGroup(control)
+  : CGUIControlGroup(control),
+    m_cornerRadii(control.m_cornerRadii)
 {
   ControlType = GUICONTROL_GROUPMASK;
 }
@@ -64,15 +68,38 @@ void CGUIControlGroupMask::UpdateInfo(const CGUIListItem* item)
   }
 }
 
+bool CGUIControlGroupMask::HasCorners() const
+{
+  return std::ranges::any_of(m_cornerRadii, [](float radius) { return radius > 0.0f; });
+}
+
+CornerMask CGUIControlGroupMask::MakeCornerMask() const
+{
+  CornerMask mask{.rect = CalcRenderRegion()};
+  const float limit = std::min(mask.rect.Width(), mask.rect.Height()) / 2;
+  std::ranges::transform(m_cornerRadii, mask.radii.begin(),
+                         [limit](float radius) { return std::clamp(radius, 0.0f, limit); });
+  return mask;
+}
+
 void CGUIControlGroupMask::Render()
 {
+  CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+  CornerMask mask;
+  const bool rounded = HasCorners() && [&]
+  {
+    mask = MakeCornerMask();
+    return CServiceBroker::GetRenderSystem()->PrepareCornerMask(mask);
+  }();
+
   const RENDER_ORDER renderOrder = CServiceBroker::GetWinSystem()->GetGfxContext().GetRenderOrder();
   if (renderOrder == RENDER_ORDER_FRONT_TO_BACK || renderOrder == RENDER_ORDER_ALL_BACK_TO_FRONT)
   {
     // Smart redraw can skip Process(), so reserve layers for the masks being rendered.
     m_stencilLayer = STENCIL_LAYER::NONE;
     // we need a stencil mask if have a rotation (or in case we have more complex geometry)
-    if (CServiceBroker::GetWinSystem()->GetGfxContext().GetGUIMatrix().HasRotation())
+    // the shaders of a rounded mask cut its rotated edges too
+    if (!rounded && context.GetGUIMatrix().HasRotation())
       m_stencilLayer =
           CServiceBroker::GetWinSystem()->GetGfxContext().AddStencilRectToBucket(m_renderRegion);
   }
@@ -96,7 +123,13 @@ void CGUIControlGroupMask::Render()
     CServiceBroker::GetWinSystem()->GetGfxContext().SetStencilLayer(m_stencilLayer);
   }
 
+  if (rounded)
+    context.SetCornerMask(mask);
+
   CGUIControlGroup::Render();
+
+  if (rounded)
+    context.RestoreCornerMask();
 
   if (m_stencilLayer != STENCIL_LAYER::NONE)
     CServiceBroker::GetWinSystem()->GetGfxContext().RestoreStencilLayer();

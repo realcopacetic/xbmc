@@ -82,4 +82,8 @@ void main ()
   m_colour = m_attrcol;
   m_cord0 = cord0;
   m_cord1 = cord1;
+
+#if defined(KODI_CORNER_MASKS)
+  setMaskPos();
+#endif
 }

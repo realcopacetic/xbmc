@@ -954,6 +954,7 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
   int rulerUnit = 12;
   bool useControlCoords = false;
   bool renderFocusedLast = false;
+  std::array<float, 4> cornerRadii{};
 
   CRect hitRect;
   CPoint camera;
@@ -1227,6 +1228,15 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
 
   XMLUtils::GetBoolean(pControlNode, "usecontrolcoords", useControlCoords);
   XMLUtils::GetBoolean(pControlNode, "renderfocusedlast", renderFocusedLast);
+
+  // one radius, or one for each corner clockwise from the top left
+  std::string cornerRadius;
+  if (XMLUtils::GetString(pControlNode, "cornerradius", cornerRadius))
+  {
+    const std::vector<std::string> values = StringUtils::Split(cornerRadius, ',');
+    for (size_t i = 0; i < cornerRadii.size(); i++)
+      cornerRadii[i] = StringUtils::ToFloat(values[values.size() == cornerRadii.size() ? i : 0]);
+  }
   XMLUtils::GetBoolean(pControlNode, "resetonlabelchange", resetOnLabelChange);
 
   XMLUtils::GetBoolean(pControlNode, "password", bPassword);
@@ -1340,6 +1350,7 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
       control = new CGUIControlGroupMask(parentID, id, posX, posY, width, height);
       static_cast<CGUIControlGroupMask*>(control)->SetDefaultControl(defaultControl, defaultAlways);
       static_cast<CGUIControlGroupMask*>(control)->SetRenderFocusedLast(renderFocusedLast);
+      static_cast<CGUIControlGroupMask*>(control)->SetCornerRadii(cornerRadii);
       break;
     }
     case CGUIControl::GUICONTROL_LABEL:

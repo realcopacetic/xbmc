@@ -9,6 +9,7 @@
 #pragma once
 
 #include "guilib/Shader.h"
+#include "rendering/CornerMaskGL.h"
 
 #include <string>
 
@@ -51,6 +52,7 @@ protected:
   GLint m_hCord0 = 0;
   GLint m_hCord1 = 0;
   GLint m_hDepth = 0;
+  CCornerMaskUniforms m_cornerMasks;
 
   const GLfloat *m_proj = nullptr;
   const GLfloat *m_model = nullptr;

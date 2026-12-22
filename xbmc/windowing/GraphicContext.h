@@ -73,6 +73,17 @@ enum class STENCIL_LAYER
   INVALID,
 };
 
+/*!
+ * \brief A rounded rectangle that everything drawn inside a group mask is confined to.
+ */
+struct CornerMask
+{
+  CRect rect; // in the mask's own coordinates
+  std::array<float, 4> radii{}; // top left, top right, bottom right, bottom left
+  std::array<float, 9> matrix{}; // clip space x, y, w to mask coordinates, column major
+  float scale{1.0f}; // pixels per unit at the mask's center
+};
+
 class CEvent;
 
 class CGraphicContext : public CCriticalSection
@@ -311,6 +322,11 @@ public:
   /*! \brief Returns the current stencil layer */
   STENCIL_LAYER GetStencilLayer();
 
+  /*! \brief Pushes a rounded mask. Only the innermost two round what is drawn in them. */
+  void SetCornerMask(const CornerMask& mask) { m_cornerMasks.push_back(mask); }
+  void RestoreCornerMask() { m_cornerMasks.pop_back(); }
+  const std::vector<CornerMask>& GetCornerMasks() const { return m_cornerMasks; }
+
 protected:
 
   void UpdateCameraPosition(const CPoint &camera, const float &factor);
@@ -351,6 +367,7 @@ protected:
   std::stack<CPoint> m_cameras;
   std::stack<CPoint> m_origins;
   std::stack<STENCIL_LAYER> m_stencilLayers;
+  std::vector<CornerMask> m_cornerMasks;
 
   std::array<std::vector<CRect>, 8> m_stencilBuckets;
   std::stack<CRect> m_clipRegions;

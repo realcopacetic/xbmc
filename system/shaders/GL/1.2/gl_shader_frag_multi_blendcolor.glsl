@@ -18,4 +18,8 @@ uniform vec4 m_unicol;
 void main()
 {
   gl_FragColor = m_unicol * texture2D(m_samp0, m_cord0) * texture2D(m_samp1, m_cord1);
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor.a *= cornerMask();
+#endif
 }

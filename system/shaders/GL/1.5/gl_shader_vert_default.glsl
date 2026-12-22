@@ -17,4 +17,8 @@ void main()
   mat4 mvp = m_proj * m_model;
   gl_Position = mvp * vec4(m_attrpos, 1.);
   gl_Position.z = -1. * gl_Position.w;
+
+#if defined(KODI_CORNER_MASKS)
+  setMaskPos();
+#endif
 }

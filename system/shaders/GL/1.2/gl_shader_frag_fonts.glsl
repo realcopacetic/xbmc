@@ -21,4 +21,8 @@ void main()
   gl_FragColor = m_colour;
   gl_FragColor.a *= texture2D(m_samp0, m_cord0).r;
 #endif
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor.a *= cornerMask();
+#endif
 }

@@ -456,6 +456,11 @@ void CRenderSystemGL::SetCameraPosition(const CPoint &camera, int screenWidth, i
   glMatrixProject.Load();
 }
 
+bool CRenderSystemGL::PrepareCornerMask(CornerMask& mask)
+{
+  return ProjectCornerMask(mask, m_viewPort);
+}
+
 void CRenderSystemGL::Project(float &x, float &y, float &z)
 {
   GLfloat coordX, coordY, coordZ;
@@ -832,8 +837,82 @@ void CRenderSystemGL::InitialiseShaders()
   }
 }
 
+void CRenderSystemGL::SelectCornerMaskShaders(ShaderMethodGL method)
+{
+  const std::size_t masks = std::min(
+      CServiceBroker::GetWinSystem()->GetGfxContext().GetCornerMasks().size(), MAX_CORNER_MASKS);
+  m_cornerMasks = 0;
+  if (masks == 0)
+    return;
+
+  auto& shader = m_pShader[masks][static_cast<std::size_t>(method)];
+  if (!shader)
+  {
+    const char* vert = "gl_shader_vert.glsl";
+    const char* frag = nullptr;
+    std::string defines = fmt::format("#define KODI_CORNER_MASKS {}\n", masks);
+    switch (method)
+    {
+      case ShaderMethodGL::SM_DEFAULT:
+        vert = "gl_shader_vert_default.glsl";
+        frag = "gl_shader_frag_default.glsl";
+        break;
+      case ShaderMethodGL::SM_TEXTURE:
+        frag = "gl_shader_frag_texture.glsl";
+        break;
+      case ShaderMethodGL::SM_TEXTURE_NOBLEND:
+        frag = "gl_shader_frag_texture_noblend.glsl";
+        break;
+      case ShaderMethodGL::SM_MULTI:
+        frag = "gl_shader_frag_multi.glsl";
+        break;
+      case ShaderMethodGL::SM_MULTI_BLENDCOLOR:
+        frag = "gl_shader_frag_multi_blendcolor.glsl";
+        break;
+      case ShaderMethodGL::SM_FONTS_RGBA:
+        defines += "#define KODI_FONTS_RGBA 1\n";
+        [[fallthrough]];
+      case ShaderMethodGL::SM_FONTS:
+        vert = "gl_shader_vert_simple.glsl";
+        frag = "gl_shader_frag_fonts.glsl";
+        break;
+      case ShaderMethodGL::SM_FONTS_RGBA_SHADER_CLIP:
+        defines += "#define KODI_FONTS_RGBA 1\n";
+        [[fallthrough]];
+      case ShaderMethodGL::SM_FONTS_SHADER_CLIP:
+        vert = "gl_shader_vert_clip.glsl";
+        frag = "gl_shader_frag_fonts.glsl";
+        break;
+      default:
+        return; // the stencil and subtitles aren't rounded
+    }
+    if (m_limitedColorRange)
+      defines += "#define KODI_LIMITED_RANGE 1\n";
+
+    shader = std::make_unique<CGLShader>(vert, frag, defines);
+    shader->VertexShader()->InsertSource("gl_corner_mask_vert.glsl", "void main");
+    shader->PixelShader()->InsertSource("gl_corner_mask_frag.glsl", "void main");
+    if (!shader->CompileAndLink())
+      CLog::Log(LOGERROR, "GUI Shader {} with corner masks - compile and link failed", frag);
+  }
+
+  if (shader->OK())
+    m_cornerMasks = masks;
+}
+
 void CRenderSystemGL::ReleaseShaders()
 {
+  m_cornerMasks = 0;
+  for (std::size_t masks = 1; masks <= MAX_CORNER_MASKS; masks++)
+  {
+    for (auto& shader : m_pShader[masks])
+    {
+      if (shader)
+        shader->Free();
+      shader.reset();
+    }
+  }
+
   if (Shader(ShaderMethodGL::SM_DEFAULT))
     Shader(ShaderMethodGL::SM_DEFAULT)->Free();
   Shader(ShaderMethodGL::SM_DEFAULT).reset();
@@ -882,6 +961,7 @@ void CRenderSystemGL::ReleaseShaders()
 void CRenderSystemGL::EnableShader(ShaderMethodGL method)
 {
   m_method = method;
+  SelectCornerMaskShaders(method);
   if (Shader(m_method))
   {
     Shader(m_method)->Enable();
@@ -899,6 +979,7 @@ void CRenderSystemGL::DisableShader()
     Shader(m_method)->Disable();
   }
   m_method = ShaderMethodGL::SM_DEFAULT;
+  m_cornerMasks = 0;
 }
 
 GLint CRenderSystemGL::ShaderGetPos()

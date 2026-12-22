@@ -204,6 +204,8 @@ void CGUITextureGLES::Begin(KODI::UTILS::COLOR::Color color)
     texture->BindToUnit(0);
   }
 
+  hasAlpha |= !CServiceBroker::GetWinSystem()->GetGfxContext().GetCornerMasks().empty();
+
   if (hasAlpha)
   {
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

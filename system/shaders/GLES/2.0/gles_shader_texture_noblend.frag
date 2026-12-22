@@ -44,4 +44,8 @@ void main ()
   rgb.rgb *= m_sdrPeak;
 
   gl_FragColor = rgb;
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor *= mix(vec4(1.0, 1.0, 1.0, cornerMask()), vec4(cornerMask()), m_pma);
+#endif
 }

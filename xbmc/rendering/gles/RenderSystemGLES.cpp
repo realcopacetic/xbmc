@@ -726,9 +726,94 @@ void CRenderSystemGLES::InitialiseShaders()
   }
 }
 
+void CRenderSystemGLES::SelectCornerMaskShaders(ShaderMethodGLES method)
+{
+  const std::size_t masks = std::min(
+      CServiceBroker::GetWinSystem()->GetGfxContext().GetCornerMasks().size(), MAX_CORNER_MASKS);
+  m_cornerMasks = 0;
+  if (masks == 0)
+    return;
+
+  auto& shader = m_pShader[masks][static_cast<std::size_t>(method)];
+  if (!shader)
+  {
+    const char* vert = "gles_shader.vert";
+    const char* frag = nullptr;
+    std::string defines = fmt::format("#define KODI_CORNER_MASKS {}\n", masks);
+    switch (method)
+    {
+      case ShaderMethodGLES::SM_DEFAULT:
+        frag = "gles_shader_default.frag";
+        break;
+      case ShaderMethodGLES::SM_TEXTURE:
+        frag = "gles_shader_texture.frag";
+        break;
+      case ShaderMethodGLES::SM_TEXTURE_111R:
+        frag = "gles_shader_texture_111r.frag";
+        break;
+      case ShaderMethodGLES::SM_TEXTURE_NOBLEND:
+        frag = "gles_shader_texture_noblend.frag";
+        break;
+      case ShaderMethodGLES::SM_MULTI:
+        frag = "gles_shader_multi.frag";
+        break;
+      case ShaderMethodGLES::SM_MULTI_BLENDCOLOR:
+        frag = "gles_shader_multi_blendcolor.frag";
+        break;
+      case ShaderMethodGLES::SM_MULTI_RGBA_111R:
+        frag = "gles_shader_multi_rgba_111r.frag";
+        break;
+      case ShaderMethodGLES::SM_MULTI_RGBA_111R_BLENDCOLOR:
+        frag = "gles_shader_multi_rgba_111r_blendcolor.frag";
+        break;
+      case ShaderMethodGLES::SM_MULTI_111R_111R_BLENDCOLOR:
+        frag = "gles_shader_multi_111r_111r_blendcolor.frag";
+        break;
+      case ShaderMethodGLES::SM_FONTS_RGBA:
+        defines += "#define KODI_FONTS_RGBA 1\n";
+        [[fallthrough]];
+      case ShaderMethodGLES::SM_FONTS:
+        vert = "gles_shader_simple.vert";
+        frag = "gles_shader_fonts.frag";
+        break;
+      case ShaderMethodGLES::SM_FONTS_RGBA_SHADER_CLIP:
+        defines += "#define KODI_FONTS_RGBA 1\n";
+        [[fallthrough]];
+      case ShaderMethodGLES::SM_FONTS_SHADER_CLIP:
+        vert = "gles_shader_clip.vert";
+        frag = "gles_shader_fonts.frag";
+        break;
+      default:
+        return; // video isn't rounded
+    }
+    if (m_limitedColorRange)
+      defines += "#define KODI_LIMITED_RANGE 1\n";
+
+    shader = std::make_unique<CGLESShader>(vert, frag, defines);
+    shader->VertexShader()->InsertSource("gles_corner_mask.vert", "void main");
+    shader->PixelShader()->InsertSource("gles_corner_mask.frag", "void main");
+    if (!shader->CompileAndLink())
+      CLog::Log(LOGERROR, "GUI Shader {} with corner masks - compile and link failed", frag);
+  }
+
+  if (shader->OK())
+    m_cornerMasks = masks;
+}
+
 void CRenderSystemGLES::ReleaseShaders()
 {
   glUseProgram(0);
+
+  m_cornerMasks = 0;
+  for (std::size_t masks = 1; masks <= MAX_CORNER_MASKS; masks++)
+  {
+    for (auto& shader : m_pShader[masks])
+    {
+      if (shader)
+        shader->Free();
+      shader.reset();
+    }
+  }
 
   if (Shader(ShaderMethodGLES::SM_DEFAULT))
     Shader(ShaderMethodGLES::SM_DEFAULT)->Free();
@@ -810,6 +895,7 @@ void CRenderSystemGLES::ReleaseShaders()
 void CRenderSystemGLES::EnableGUIShader(ShaderMethodGLES method)
 {
   m_method = method;
+  SelectCornerMaskShaders(method);
   if (Shader(m_method))
   {
     // Binding the program that is already current still makes some drivers revalidate it, and
@@ -832,6 +918,7 @@ void CRenderSystemGLES::DisableGUIShader()
   // The program stays bound: unbinding it makes the driver revalidate all of its state when the
   // next GUI draw binds it again, which is costly on tile-based GPUs such as Mali.
   m_method = ShaderMethodGLES::SM_DEFAULT;
+  m_cornerMasks = 0;
 }
 
 GLint CRenderSystemGLES::GUIShaderGetPos()
@@ -976,6 +1063,11 @@ GLint CRenderSystemGLES::GUIShaderGetBrightness()
     return Shader(m_method)->GetBrightnessLoc();
 
   return -1;
+}
+
+bool CRenderSystemGLES::PrepareCornerMask(CornerMask& mask)
+{
+  return ProjectCornerMask(mask, m_viewPort);
 }
 
 bool CRenderSystemGLES::SupportsStereo(RenderStereoMode mode) const

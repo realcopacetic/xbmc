@@ -14,4 +14,8 @@ uniform vec4 m_unicol;
 void main()
 {
   gl_FragColor = m_unicol;
+
+#if defined(KODI_CORNER_MASKS)
+  gl_FragColor.a *= cornerMask();
+#endif
 }

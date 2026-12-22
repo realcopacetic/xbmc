@@ -4,9 +4,11 @@ set(HEADERS RenderSystem.h
             RenderSystemTypes.h)
 
 if(TARGET ${APP_NAME_LC}::OpenGl OR TARGET ${APP_NAME_LC}::OpenGLES)
-  list(APPEND SOURCES GLExtensions.cpp
+  list(APPEND SOURCES CornerMaskGL.cpp
+                      GLExtensions.cpp
                       MatrixGL.cpp)
-  list(APPEND HEADERS GLExtensions.h
+  list(APPEND HEADERS CornerMaskGL.h
+                      GLExtensions.h
                       MatrixGL.h)
 
   if(ARCH MATCHES arm AND ENABLE_NEON)

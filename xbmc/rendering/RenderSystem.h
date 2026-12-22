@@ -39,6 +39,8 @@ enum class ClearFunction
 class CGUIImage;
 class CGUITextLayout;
 
+struct CornerMask;
+
 class CRenderSystemBase
 {
 public:
@@ -87,6 +89,12 @@ public:
    * Project (x,y,z) 3d scene coordinates to (x,y) 2d screen coordinates
    */
   virtual void Project(float &x, float &y, float &z) { }
+
+  /**
+   * Fill in the matrix and scale of a mask for the current transform.
+   * Returns false if the backend can't round corners or the mask is seen edge-on.
+   */
+  virtual bool PrepareCornerMask(CornerMask& mask) { return false; }
 
   virtual std::string GetShaderPath(const std::string &filename) { return ""; }
 

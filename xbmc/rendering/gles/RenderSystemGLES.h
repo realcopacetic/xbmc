@@ -130,6 +130,7 @@ public:
   bool SupportsStereo(RenderStereoMode mode) const override;
 
   void Project(float &x, float &y, float &z) override;
+  bool PrepareCornerMask(CornerMask& mask) override;
 
   std::string GetShaderPath(const std::string& filename) override;
 
@@ -191,11 +192,17 @@ protected:
 
   std::unique_ptr<CGLESShader>& Shader(ShaderMethodGLES method)
   {
-    return m_pShader[static_cast<std::size_t>(method)];
+    return m_pShader[m_cornerMasks][static_cast<std::size_t>(method)];
   }
 
-  std::array<std::unique_ptr<CGLESShader>, static_cast<std::size_t>(ShaderMethodGLES::SM_MAX)>
-      m_pShader;
+  // Selects the shaders for the rounded masks in force, compiling them on first use.
+  void SelectCornerMaskShaders(ShaderMethodGLES method);
+
+  static constexpr std::size_t MAX_CORNER_MASKS = CCornerMaskUniforms::MAX_MASKS;
+  using GUIShaders =
+      std::array<std::unique_ptr<CGLESShader>, static_cast<std::size_t>(ShaderMethodGLES::SM_MAX)>;
+  std::array<GUIShaders, MAX_CORNER_MASKS + 1> m_pShader; // indexed by the number of masks
+  std::size_t m_cornerMasks{0};
   ShaderMethodGLES m_method = ShaderMethodGLES::SM_DEFAULT;
 
   GLint      m_viewPort[4];

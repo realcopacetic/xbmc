@@ -64,6 +64,8 @@ void CGLESShader::OnCompiledAndLinked()
   m_hQuadClip = glGetUniformLocation(ProgramHandle(), "m_quadClip");
   m_hTexSwap = glGetUniformLocation(ProgramHandle(), "m_texSwap");
 
+  m_cornerMasks.Locate(ProgramHandle());
+
   // Vertex attributes
   m_hPos    = glGetAttribLocation(ProgramHandle(),  "m_attrpos");
   m_hCol    = glGetAttribLocation(ProgramHandle(),  "m_attrcol");
@@ -192,6 +194,8 @@ bool CGLESShader::OnEnabled()
   // premultiplied-alpha textures (COverlayTextureGLES) overrides this to 1.0
   // before drawing so the limited-range conversion offset scales by alpha.
   glUniform1f(m_hPma, 0.0f);
+
+  m_cornerMasks.Upload();
 
   if (m_sdrPeak >= 0)
   {

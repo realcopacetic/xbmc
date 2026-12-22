@@ -22,6 +22,7 @@
 #include "test/TestUtils.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -137,10 +138,10 @@ public:
     texture->LoadFromMemory(1, 1, 4, XB_FMT_A8R8G8B8, false, white);
     m_texture.Add(std::move(texture), 0);
   }
-  void Paint()
+  void Paint(const CRect& rect = SCREEN)
   {
     Begin(0xffffffff);
-    DrawQuads({{CRect(0, 0, 1, 1), {}, CRect(0, 0, 1, 1), {}}}, 1, SCREEN);
+    DrawQuads({{CRect(0, 0, 1, 1), {}, CRect(0, 0, 1, 1), {}}}, 1, rect);
     End();
   }
 };
@@ -176,6 +177,78 @@ public:
   }
   float angle{ANGLE};
 };
+
+class CTransformedPaintControl : public CPaintControl
+{
+public:
+  CTransformedPaintControl* Clone() const override { return new CTransformedPaintControl(*this); }
+  bool Animate(unsigned int) override
+  {
+    m_transform = TransformMatrix::CreateTranslation(64, 64);
+    TransformMatrix part;
+    part.SetZRotation(0.5f, 0, 0);
+    m_transform *= part;
+    m_transform *= TransformMatrix::CreateScaler(3, 2);
+    m_transform *= TransformMatrix::CreateTranslation(-64, -64);
+    return true;
+  }
+};
+
+class CTextureControl : public CGUIControl
+{
+public:
+  explicit CTextureControl(CTestTexture& texture)
+    : CGUIControl(0, 0, 0, 0, SIZE, SIZE),
+      m_testTexture(texture)
+  {
+  }
+  CTextureControl* Clone() const override { return new CTextureControl(*this); }
+  void Render() override
+  {
+    CGraphicContext& context = CServiceBroker::GetWinSystem()->GetGfxContext();
+    // reach past the mask, so that only the mask cuts the texture
+    context.SetClipRegion(-SIZE, -SIZE, 3 * SIZE, 3 * SIZE);
+    m_testTexture.Paint(CRect(-SIZE, -SIZE, 2 * SIZE, 2 * SIZE));
+    context.RestoreClipRegion();
+  }
+
+private:
+  CTestTexture& m_testTexture;
+};
+
+class CTextControl : public CGUIControl
+{
+public:
+  explicit CTextControl(CTestFont& font) : CGUIControl(0, 0, 0, 0, SIZE, SIZE), m_font(font) {}
+  CTextControl* Clone() const override { return new CTextControl(*this); }
+  void Render() override { m_font.Paint(CServiceBroker::GetWinSystem()->GetGfxContext()); }
+
+private:
+  CTestFont& m_font;
+};
+
+// The share of a pixel inside a rounded rectangle turned around the center of the screen.
+float RoundedCoverage(
+    int x, int y, const std::array<float, 4>& radii, float angle, const CRect& rect = MASK)
+{
+  constexpr int STEPS = 8;
+  int inside = 0;
+  for (int i = 0; i < STEPS * STEPS; ++i)
+  {
+    const float dx = x + (i % STEPS + 0.5f) / STEPS - 64;
+    const float dy = SIZE - y - (i / STEPS + 0.5f) / STEPS - 64;
+    const float localX = std::cos(angle) * dx + std::sin(angle) * dy + 64;
+    const float localY = -std::sin(angle) * dx + std::cos(angle) * dy + 64;
+    const bool left = localX < (rect.x1 + rect.x2) / 2;
+    const bool top = localY < (rect.y1 + rect.y2) / 2;
+    const float radius = radii[top ? (left ? 0 : 1) : (left ? 3 : 2)];
+    const float outX = radius - (left ? localX - rect.x1 : rect.x2 - localX);
+    const float outY = radius - (top ? localY - rect.y1 : rect.y2 - localY);
+    inside += outX <= radius && outY <= radius &&
+              (outX <= 0 || outY <= 0 || outX * outX + outY * outY <= radius * radius);
+  }
+  return static_cast<float>(inside) / (STEPS * STEPS);
+}
 
 class TestGUIControlGroupMaskGLES : public testing::TestWithParam<bool>
 {
@@ -333,6 +406,32 @@ protected:
     for (GLint location : {composite.GetPosLoc(), composite.GetTexLoc()})
       glDisableVertexAttribArray(location);
     composite.Disable();
+  }
+
+  void RenderGroup(CGUIControlGroupMask& group)
+  {
+    CDirtyRegionList dirtyRegions;
+    Context().ClearStencilBuckets();
+    group.DoProcess(0, dirtyRegions);
+    m_window->ClearBuffers(0);
+    if (GetParam())
+    {
+      Context().SetRenderOrder(RENDER_ORDER_FRONT_TO_BACK);
+      group.DoRender();
+      Context().SetRenderOrder(RENDER_ORDER_BACK_TO_FRONT);
+      // the children here paint in both passes, but blended textures only do in the second
+      m_window->ClearBuffers(0);
+    }
+    group.DoRender();
+  }
+  void ExpectRounded(const Pixels& pixels, const std::array<float, 4>& radii, float angle)
+  {
+    float worst = 0;
+    for (int y = 0; y < SIZE; ++y)
+      for (int x = 0; x < SIZE; ++x)
+        worst = std::max(worst, std::abs(pixels[y * SIZE + x][0] / 255.0f -
+                                         RoundedCoverage(x, y, radii, angle)));
+    EXPECT_LT(worst, 0.15f);
   }
 
   void Paint() { CGUITexture::DrawQuad(SCREEN, 0xffffffff); }
@@ -713,6 +812,93 @@ TEST_P(TestGUIControlGroupMaskGLES, InvalidLayersDoNotDraw)
   texture.Paint();
   EXPECT_EQ(ReadPixels(), Pixels{});
   Context().RestoreStencilLayer();
+}
+
+TEST_P(TestGUIControlGroupMaskGLES, RoundedMaskFollowsRotation)
+{
+  const std::array<float, 4> radii{4, 12, 20, 32};
+  CTestTexture texture;
+  const std::array<CGUIControl*, 3> children{new CPaintControl, new CTextureControl(texture),
+                                             new CTransformedPaintControl};
+  for (std::size_t i = 0; i < children.size(); ++i)
+  {
+    SCOPED_TRACE(i);
+    CRotatingMask group;
+    group.SetCornerRadii(radii);
+    group.AddControl(children[i]);
+    for (const float angle : {0.0f, ANGLE, 2.0f})
+    {
+      SCOPED_TRACE(angle);
+      group.angle = angle;
+      RenderGroup(group);
+      ExpectRounded(ReadPixels(), radii, angle);
+      EXPECT_EQ(Context().GetScissors(), SCREEN);
+      EXPECT_TRUE(Context().GetCornerMasks().empty());
+    }
+  }
+  Paint();
+  for (const auto& pixel : ReadPixels())
+    ASSERT_EQ(pixel[0], 255);
+}
+
+TEST_P(TestGUIControlGroupMaskGLES, RadiiAreLimitedToHalfTheShorterSide)
+{
+  CRotatingMask group;
+  group.angle = 0;
+  group.SetCornerRadii({500, 500, 500, 500});
+  group.AddControl(new CPaintControl);
+  RenderGroup(group);
+  ExpectRounded(ReadPixels(), {32, 32, 32, 32}, 0);
+}
+
+TEST_P(TestGUIControlGroupMaskGLES, NestedRoundedMasksBothApply)
+{
+  const std::array<float, 4> outerRadii{20, 20, 20, 20};
+  const std::array<float, 4> innerRadii{24, 24, 24, 24};
+  const CRect innerRect{48, 32, 112, 96};
+  auto* inner = new CGUIControlGroupMask(0, 0, 16, 0, innerRect.Width(), innerRect.Height());
+  inner->SetCornerRadii(innerRadii);
+  inner->AddControl(new CPaintControl);
+  CRotatingMask outer;
+  outer.SetCornerRadii(outerRadii);
+  outer.AddControl(inner);
+  RenderGroup(outer);
+  const auto pixels = ReadPixels();
+  float worst = 0;
+  for (int y = 0; y < SIZE; ++y)
+    for (int x = 0; x < SIZE; ++x)
+      worst =
+          std::max(worst, std::abs(pixels[y * SIZE + x][0] / 255.0f -
+                                   std::min(RoundedCoverage(x, y, outerRadii, ANGLE),
+                                            RoundedCoverage(x, y, innerRadii, ANGLE, innerRect))));
+  EXPECT_LT(worst, 0.2f);
+}
+
+TEST_P(TestGUIControlGroupMaskGLES, RoundedMaskFadesText)
+{
+  CTestFont font;
+  ASSERT_TRUE(font.Load(XBMC_REF_FILE_PATH("media/Fonts/arial.ttf"), 32));
+  const std::array<float, 4> radii{32, 32, 32, 32};
+  CRotatingMask group;
+  group.angle = 0;
+  group.AddControl(new CTextControl(font));
+  RenderGroup(group);
+  const auto square = ReadPixels();
+  group.SetCornerRadii(radii);
+  RenderGroup(group);
+  const auto rounded = ReadPixels();
+  unsigned int faded = 0;
+  for (int y = 0; y < SIZE; ++y)
+  {
+    for (int x = 0; x < SIZE; ++x)
+    {
+      const size_t i = y * SIZE + x;
+      const float expected = square[i][0] * RoundedCoverage(x, y, radii, 0);
+      ASSERT_NEAR(rounded[i][0], expected, 40);
+      faded += square[i][0] > rounded[i][0] + 40;
+    }
+  }
+  EXPECT_GT(faded, 0u);
 }
 
 INSTANTIATE_TEST_SUITE_P(RenderPasses, TestGUIControlGroupMaskGLES, testing::Bool());

@@ -267,6 +267,8 @@ void CGUITexture::Render(int32_t depthOffset, int32_t overrideDepth)
       (((color >> 24) & 0xFF) != 0xFF || m_texture.m_textures[m_currentFrame]->HasAlpha());
   if (m_diffuse.size())
     hasAlpha |= m_diffuse.m_textures[0]->HasAlpha();
+  // a rounded mask fades the texture out at its corners
+  hasAlpha |= !context.GetCornerMasks().empty();
 
   // bail if it is not the appropriate render pass
   RENDER_ORDER renderOrder = context.GetRenderOrder();

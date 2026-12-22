@@ -42,4 +42,8 @@ void main()
 
   m_colour = m_attrcol;
   m_colour.a = clamp(m_attrcol.a * m_unicol.a, 0.0, 1.0);
+
+#if defined(KODI_CORNER_MASKS)
+  setMaskPos();
+#endif
 }

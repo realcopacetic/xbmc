@@ -21,4 +21,8 @@ void main()
   fragColor.rgb *= (235.0-16.0) / 255.0;
   fragColor.rgb += 16.0 / 255.0;
 #endif
+
+#if defined(KODI_CORNER_MASKS)
+  fragColor.a *= cornerMask();
+#endif
 }

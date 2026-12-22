@@ -109,6 +109,7 @@ public:
   bool SupportsNPOT(bool dxt) const override;
 
   void Project(float &x, float &y, float &z) override;
+  bool PrepareCornerMask(CornerMask& mask) override;
 
   std::string GetShaderPath(const std::string &filename) override;
 
@@ -151,11 +152,17 @@ protected:
 
   std::unique_ptr<CGLShader>& Shader(ShaderMethodGL method)
   {
-    return m_pShader[static_cast<std::size_t>(method)];
+    return m_pShader[m_cornerMasks][static_cast<std::size_t>(method)];
   }
 
-  std::array<std::unique_ptr<CGLShader>, static_cast<std::size_t>(ShaderMethodGL::SM_MAX)>
-      m_pShader;
+  // Selects the shaders for the rounded masks in force, compiling them on first use.
+  void SelectCornerMaskShaders(ShaderMethodGL method);
+
+  static constexpr std::size_t MAX_CORNER_MASKS = CCornerMaskUniforms::MAX_MASKS;
+  using GUIShaders =
+      std::array<std::unique_ptr<CGLShader>, static_cast<std::size_t>(ShaderMethodGL::SM_MAX)>;
+  std::array<GUIShaders, MAX_CORNER_MASKS + 1> m_pShader; // indexed by the number of masks
+  std::size_t m_cornerMasks{0};
   ShaderMethodGL m_method = ShaderMethodGL::SM_DEFAULT;
   GLuint m_vertexArray = GL_NONE;
 };
