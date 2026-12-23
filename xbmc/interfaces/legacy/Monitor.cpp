@@ -40,7 +40,7 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
       int timeoutMS = ceil(timeout * 1000);
-      XbmcThreads::EndTime<> endTime{std::chrono::milliseconds(timeoutMS)};
+      XbmcThreads::EndTime<std::chrono::microseconds> endTime{std::chrono::milliseconds(timeoutMS)};
 
       if (timeoutMS <= 0)
         endTime.SetInfinite();
@@ -50,7 +50,7 @@ namespace XBMCAddon
         bool aborted;
         {
           DelayedCallGuard dg(languageHook);
-          auto timeout = std::min(endTime.GetTimeLeft(), 100ms);
+          auto timeout = std::min<std::chrono::microseconds>(endTime.GetTimeLeft(), 100ms);
           aborted = abortEvent.Wait(timeout);
         }
         // run callbacks queued before the abort first

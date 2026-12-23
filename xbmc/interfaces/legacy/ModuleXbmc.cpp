@@ -51,6 +51,7 @@
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
 
+#include <algorithm>
 #include <vector>
 
 using namespace KODI;
@@ -147,17 +148,17 @@ namespace XBMCAddon
     {
       XBMC_TRACE;
 
-      XbmcThreads::EndTime<> endTime{std::chrono::milliseconds(timemillis)};
+      XbmcThreads::EndTime<std::chrono::microseconds> endTime{
+          std::chrono::milliseconds(timemillis)};
       while (!endTime.IsTimePast())
       {
         LanguageHook* lh = NULL;
         {
           DelayedCallGuard dcguard;
           lh = dcguard.getLanguageHook(); // borrow this
-          long nextSleep = endTime.GetTimeLeft().count();
-          if (nextSleep > 100)
-            nextSleep = 100; // only sleep for 100 millis
-          KODI::TIME::Sleep(std::chrono::milliseconds(nextSleep));
+          // only sleep for 100 millis
+          KODI::TIME::Sleep(std::min<std::chrono::microseconds>(endTime.GetTimeLeft(),
+                                                                std::chrono::milliseconds(100)));
         }
         if (lh != NULL)
           lh->MakePendingCalls();
