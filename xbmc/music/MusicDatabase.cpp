@@ -6284,8 +6284,7 @@ bool CMusicDatabase::GetSongsFullByWhere(const std::string& baseDir,
       return false;
 
     bool extended = false;
-    bool limitedInSQL =
-        extFilter.limit.empty() && (sortDescription.limitStart > 0 || sortDescription.limitEnd > 0);
+    bool limitedInSQL = extFilter.limit.empty() && (sorting.limitStart > 0 || sorting.limitEnd > 0);
 
     // If there are extra WHERE conditions (from media filter dialog) we might
     // need access to albumview for these conditions
@@ -6360,7 +6359,7 @@ bool CMusicDatabase::GetSongsFullByWhere(const std::string& baseDir,
       Filter joinFilter;
       std::string strSQLJoin;
       joinFilter.AppendJoin("JOIN songartistview ON songartistview.idSong = songview.idSong");
-      if (sortDescription.sortBy == SortBy::RANDOM)
+      if (sorting.sortBy == SortBy::RANDOM)
         joinFilter.AppendOrder("songartistview.idSong");
       else
         joinFilter.order = extFilter.order;
