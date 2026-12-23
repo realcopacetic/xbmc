@@ -458,8 +458,8 @@ void CDirectoryProvider::StartDirectoryJob()
 
   CLog::Log(LOGDEBUG, "CDirectoryProvider[{}]: refreshing...", m_currentUrl);
   m_jobID = CServiceBroker::GetJobManager()->AddJob(
-      new CDirectoryJob(m_currentUrl, m_target.GetLabel(GetParentId(), false), m_currentSort,
-                        m_currentLimit, m_currentBrowse, GetParentId()),
+      new CDirectoryJob(m_currentUrl, m_jobTarget, m_currentSort, m_currentLimit, m_currentBrowse,
+                        GetParentId()),
       this);
 }
 
@@ -486,6 +486,9 @@ bool CDirectoryProvider::Update(bool forceRefresh)
 
   if (fireJob)
   {
+    // Delayed jobs are started by other threads, which must not evaluate info labels.
+    m_jobTarget = m_target.GetLabel(GetParentId(), false);
+
     if (m_jobID)
     {
       // Ignore update request for now.
