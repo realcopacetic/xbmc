@@ -115,6 +115,8 @@ bool CGUIWindowFavourites::OnAction(const CAction& action)
   {
     const auto targetItem{
         CServiceBroker::GetFavouritesService().ResolveFavourite(*(*m_vecItems)[selectedItem])};
+    if (!targetItem)
+      return false;
 
     return UTILS::GUILIB::CGUIContentUtils::ShowInfoForItem(*targetItem);
   }
