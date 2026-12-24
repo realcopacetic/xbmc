@@ -22,6 +22,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -181,6 +183,74 @@ int MysqlDatabase::setErr(int err_code, const char* qry)
   return err_code;
 }
 
+namespace
+{
+// Connections kept open between a close and the next open of the same database, to save
+// the round trips of a new connection. One older than MAX_IDLE_AGE is never reused; it is
+// closed at the next open or close of any database.
+constexpr std::chrono::seconds MAX_IDLE_AGE{30};
+constexpr size_t MAX_IDLE_CONNECTIONS{8};
+
+struct IdleConnection
+{
+  MYSQL* conn;
+  std::chrono::system_clock::time_point since; // wall clock: it must count time asleep
+};
+
+class CIdleConnections
+{
+public:
+  MYSQL* Take(const std::string& key)
+  {
+    std::unique_lock lock(m_mutex);
+    Prune();
+    const auto it = m_idle.find(key);
+    if (it == m_idle.end())
+      return nullptr;
+    MYSQL* conn = it->second.conn;
+    m_idle.erase(it);
+    return conn;
+  }
+
+  bool Park(const std::string& key, MYSQL* conn)
+  {
+    std::unique_lock lock(m_mutex);
+    Prune();
+    if (m_idle.size() >= MAX_IDLE_CONNECTIONS)
+      return false;
+    m_idle.emplace(key, IdleConnection{conn, std::chrono::system_clock::now()});
+    return true;
+  }
+
+private:
+  void Prune()
+  {
+    const auto now = std::chrono::system_clock::now();
+    std::erase_if(m_idle,
+                  [now](const auto& entry)
+                  {
+                    if (entry.second.since <= now && now - entry.second.since <= MAX_IDLE_AGE)
+                      return false;
+                    mysql_close(entry.second.conn);
+                    return true;
+                  });
+  }
+
+  std::mutex m_mutex;
+  std::multimap<std::string, IdleConnection> m_idle;
+};
+
+// never destroyed: at exit the sockets close with the process, and no thread can find it gone
+CIdleConnections& idleConnections = *new CIdleConnections;
+} // namespace
+
+std::string MysqlDatabase::IdleKey() const
+{
+  return StringUtils::Join(std::vector<std::string>{host, port, login, passwd, db, key, cert, ca,
+                                                    capath, ciphers, compression ? "1" : "0"},
+                           "\n");
+}
+
 void MysqlDatabase::configure_connection()
 {
   // MySQL 5.7.5+: See #8393
@@ -241,6 +311,22 @@ int MysqlDatabase::connect(bool create_new)
 
     if (!CWakeOnAccess::GetInstance().WakeUpHost(host, "MySQL : " + db))
       return DB_CONNECTION_NONE;
+
+    if (!create_new)
+    {
+      if (MYSQL* idle = idleConnections.Take(IdleKey()))
+      {
+        mysql_thread_init();
+        if (mysql_ping(idle) == 0)
+        {
+          mysql_close(conn);
+          conn = idle;
+          active = true;
+          return DB_CONNECTION_OK;
+        }
+        mysql_close(idle);
+      }
+    }
 
     // establish connection with just user credentials
     if (mysql_real_connect(conn, host.c_str(), login.c_str(), passwd.c_str(), nullptr,
@@ -341,7 +427,9 @@ void MysqlDatabase::disconnect()
 {
   if (conn)
   {
-    mysql_close(conn);
+    if (!active || _in_transaction || mysql_errno(conn) != 0 ||
+        !idleConnections.Park(IdleKey(), conn))
+      mysql_close(conn);
     conn = nullptr;
   }
 

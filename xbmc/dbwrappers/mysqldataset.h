@@ -89,6 +89,7 @@ public:
   void configure_connection();
 
 private:
+  std::string IdleKey() const;
   char et_getdigit(double* val, int* cnt) const;
   std::string mysql_vmprintf(const char* zFormat, va_list ap);
 
