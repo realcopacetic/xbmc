@@ -2788,7 +2788,8 @@ bool CApplication::SetLanguage(const std::string &strLanguage)
 
 bool CApplication::LoadLanguage(bool reload)
 {
-  return KODI::LANGUAGE::CLanguageLoader::GetInstance().Load("", reload);
+  // No skin reload: after a profile load the GUI_MSG_UI_READY handler does it
+  return KODI::LANGUAGE::CLanguageLoader::GetInstance().Load("", reload, false);
 }
 
 void CApplication::SetLoggingIn(bool switchingProfiles)

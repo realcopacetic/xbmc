@@ -42,9 +42,10 @@ public:
    * \param[in] language The pack, named either by its addon id or by the locale it is for.
    *            Empty asks for the one the setting names.
    * \param[in] reloadServices Whether the services that draw text are told to draw it again.
+   * \param[in] reloadSkin Whether the skin is reloaded along with these services.
    * \return True when the language is in use.
    */
-  bool Load(std::string language = "", bool reloadServices = true);
+  bool Load(std::string language = "", bool reloadServices = true, bool reloadSkin = true);
 
   //! \brief Read the strings of every installed addon again, for the language in use.
   void ReloadAddonStrings() const;

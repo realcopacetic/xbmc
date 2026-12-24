@@ -217,7 +217,9 @@ void CLanguageLoader::OnSettingChanged(const std::shared_ptr<const CSetting>& se
   }
 }
 
-bool CLanguageLoader::Load(std::string language /* = "" */, bool reloadServices /* = true */)
+bool CLanguageLoader::Load(std::string language /* = "" */,
+                           bool reloadServices /* = true */,
+                           bool reloadSkin /* = true */)
 {
   if (language.empty())
   {
@@ -265,8 +267,9 @@ bool CLanguageLoader::Load(std::string language /* = "" */, bool reloadServices 
     CServiceBroker::GetWeatherManager().Refresh();
     CServiceBroker::GetPVRManager().LocalizationChanged();
     CServiceBroker::GetDatabaseManager().LocalizationChanged();
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
-                                               "ReloadSkin");
+    if (reloadSkin)
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                                 "ReloadSkin");
   }
 
   return true;
