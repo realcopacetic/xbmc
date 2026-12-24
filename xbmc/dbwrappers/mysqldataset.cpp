@@ -1864,7 +1864,11 @@ std::string MysqlDatabase::mysql_vmprintf(const char* zFormat, va_list ap)
 {
   char zBase[MYSQL_PRINT_BUF_SIZE];
   CStrAccum acc{zBase, sizeof(zBase), MYSQL_MAX_LENGTH};
-  acc.VXPrintf(conn, zFormat, ap);
+  // Without a connection there may be no handle, or one libmysqlclient can't escape with
+  MYSQL* handle{active ? conn : mysql_init(nullptr)};
+  acc.VXPrintf(handle, zFormat, ap);
+  if (!active)
+    mysql_close(handle);
   return acc.Finish();
 }
 

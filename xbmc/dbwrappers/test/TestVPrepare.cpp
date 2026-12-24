@@ -157,10 +157,9 @@ INSTANTIATE_TEST_SUITE_P(TestDbWrappers,
                          testing::ValuesIn(VPrepareNoParamTests));
 
 /*!
- * Sqlite only: escaping a value is what these cover, and MySQL escapes through
- * mysql_real_escape_string(), which needs the live connection a unit test has no way to hand it.
- * Which conversions become %q is backend independent - the pass is shared - so the format strings
- * below still stand in for both.
+ * Sqlite only: how MySQL escapes a value depends on the live connection, which a unit test has no
+ * way to hand it. Which conversions become %q is backend independent - the pass is shared - so the
+ * format strings below still stand in for both.
  */
 struct VPrepareStringParamTest
 {
@@ -197,6 +196,14 @@ TEST_P(VPrepareStringParamTester, Sqlite)
 INSTANTIATE_TEST_SUITE_P(TestDbWrappers,
                          VPrepareStringParamTester,
                          testing::ValuesIn(VPrepareStringParamTests));
+
+#if defined(HAS_MYSQL) || defined(HAS_MARIADB)
+TEST(VPrepareStringParam, MySqlWithoutConnection)
+{
+  EXPECT_EQ("WHERE name = 'O\\'Brien'",
+            TestPrepareSQL<dbiplus::MysqlDatabase>("WHERE name = '%s'", "O'Brien"));
+}
+#endif
 
 /*!
  * Both backends, because a column holding a count of seconds is written on both, and a conversion
