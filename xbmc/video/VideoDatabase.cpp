@@ -6660,6 +6660,25 @@ bool CVideoDatabase::GetVideoSettings(const std::string &filePath, CVideoSetting
   return GetVideoSettings(GetFileId(filePath), settings);
 }
 
+bool CVideoDatabase::HasSavedStereoModes()
+{
+  try
+  {
+    if (!m_pDB || !m_pDS)
+      return true;
+
+    m_pDS->query("SELECT 1 FROM settings WHERE StereoMode <> 0 LIMIT 1");
+    const bool found{m_pDS->num_rows() > 0};
+    m_pDS->close();
+    return found;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed");
+  }
+  return true;
+}
+
 bool CVideoDatabase::GetVideoSettings(int idFile, CVideoSettings &settings)
 {
   try

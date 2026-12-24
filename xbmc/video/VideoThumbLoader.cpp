@@ -68,6 +68,7 @@ void CVideoThumbLoader::OnLoaderStart()
   m_prefetchEnd = 0;
   m_batched.clear();
   m_prefetched.clear();
+  m_hasSavedStereoModes.reset();
   CThumbLoader::OnLoaderStart();
 }
 
@@ -78,6 +79,7 @@ void CVideoThumbLoader::OnLoaderFinish()
   m_prefetchEnd = 0;
   m_batched.clear();
   m_prefetched.clear();
+  m_hasSavedStereoModes.reset();
   CThumbLoader::OnLoaderFinish();
 }
 
@@ -906,7 +908,9 @@ void CVideoThumbLoader::DetectAndAddMissingItemData(CFileItem &item)
     // check for custom stereomode setting in video settings
     CVideoSettings itemVideoSettings;
     m_videoDatabase->Open();
-    if (m_videoDatabase->GetVideoSettings(item, itemVideoSettings) &&
+    if (!m_hasSavedStereoModes)
+      m_hasSavedStereoModes = m_videoDatabase->HasSavedStereoModes();
+    if (*m_hasSavedStereoModes && m_videoDatabase->GetVideoSettings(item, itemVideoSettings) &&
         itemVideoSettings.m_StereoMode != static_cast<int>(RenderStereoMode::OFF))
     {
       stereoMode = CStereoscopicsManager::ConvertGuiStereoModeToString(

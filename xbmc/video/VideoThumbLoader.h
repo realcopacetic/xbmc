@@ -15,6 +15,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -116,4 +117,6 @@ private:
   size_t m_prefetchEnd{0};
   std::set<const CFileItem*> m_batched;
   std::map<const CFileItem*, std::unique_ptr<CVideoInfoTag>> m_prefetched;
+  //! Whether any file has a stereo mode saved in its video settings; read once per load
+  std::optional<bool> m_hasSavedStereoModes;
 };

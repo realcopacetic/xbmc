@@ -481,6 +481,20 @@ TEST_F(TestVideoDatabase, AStoredViewModeSinceRemovedReadsAsNormal)
   EXPECT_EQ(ViewModeStretchToFill, stored.m_ViewMode);
 }
 
+TEST_F(TestVideoDatabase, ASavedStereoModeIsFound)
+{
+  const int idFile = m_db.AddFile("/videos/stereo.mkv");
+  ASSERT_GT(idFile, 0);
+
+  CVideoSettings settings;
+  m_db.SetVideoSettings(idFile, settings);
+  EXPECT_FALSE(m_db.HasSavedStereoModes());
+
+  settings.m_StereoMode = 1; // RenderStereoMode::SPLIT_HORIZONTAL
+  m_db.SetVideoSettings(idFile, settings);
+  EXPECT_TRUE(m_db.HasSavedStereoModes());
+}
+
 // zip:// (native) and archive:// (vfs addon) special case
 
 TEST_F(TestVideoDatabase, AddPathReusesRowAcrossZipAndArchiveProtocols)

@@ -614,6 +614,12 @@ public:
    */
   bool GetVideoSettings(int idFile, CVideoSettings &settings);
 
+  /*!
+   * \brief Check whether any file has a stereo mode saved in its video settings
+   * \return true if a file has one or the settings could not be read, false otherwise
+   */
+  bool HasSavedStereoModes();
+
   /*! \brief Get video settings for the specified file item
    \param item item to get the settings for
    \return true if video settings found, false otherwise
