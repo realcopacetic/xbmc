@@ -569,6 +569,10 @@ bool CGUIWindowManager::SendMessage(CGUIMessage& message)
     }
   }
 
+  // Skin actions are run by the application, no window or control handles them
+  if (handled && message.GetMessage() == GUI_MSG_EXECUTE)
+    return true;
+
   //  A GUI_MSG_NOTIFY_ALL is send to any active modal dialog
   //  and all windows whether they are active or not
   if (message.GetMessage()==GUI_MSG_NOTIFY_ALL)
