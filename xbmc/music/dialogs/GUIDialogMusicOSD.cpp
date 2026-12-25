@@ -49,13 +49,14 @@ bool CGUIDialogMusicOSD::OnMessage(CGUIMessage &message)
           settings->Save();
           CServiceBroker::GetGUI()->GetWindowManager().SendMessage(GUI_MSG_VISUALISATION_RELOAD, 0, 0);
         }
+        return true;
       }
       else if (iControl == CONTROL_LOCK_BUTTON)
       {
         CGUIMessage msg(GUI_MSG_VISUALISATION_ACTION, 0, 0, ACTION_VIS_PRESET_LOCK);
         CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
+        return true;
       }
-      return true;
     }
     break;
   }
