@@ -93,6 +93,11 @@ protected:
   bool m_renderFocusedLast;
   CRect m_childRegion; ///< region the children are drawn in, in screen coordinates
 private:
+  static int RenderExControls(const CGUIControl* control);
+  void AddRenderExControls(int count);
+
+  int m_renderExControls = 0; ///< controls in this group, at any depth, that draw in RenderEx()
+
   typedef std::vector< std::vector<CGUIControl *> * > COLLECTORTYPE;
 
   struct IDCollectorList

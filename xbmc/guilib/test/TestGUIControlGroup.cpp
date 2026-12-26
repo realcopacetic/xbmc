@@ -19,6 +19,17 @@ class CTestGroup : public CGUIControlGroup
 public:
   using CGUIControlLookup::IsValidControl;
 };
+
+class CTestVideoControl : public CGUIControl
+{
+public:
+  explicit CTestVideoControl(int& renders) : m_renders(renders) { ControlType = GUICONTROL_VIDEO; }
+  CTestVideoControl* Clone() const override { return new CTestVideoControl(*this); }
+  void RenderEx() override { ++m_renders; }
+
+private:
+  int& m_renders;
+};
 } // namespace
 
 TEST(TestGUIControlGroup, ClearAllRemovesDescendantsFromLiveAncestors)
@@ -102,4 +113,31 @@ TEST(TestGUIControlGroup, CloneRegistersOnlyWithItsNewParent)
   EXPECT_EQ(destination.GetControl(3), nullptr);
   EXPECT_EQ(ancestor.GetControl(2), nested);
   EXPECT_EQ(ancestor.GetControl(3), child);
+}
+
+TEST(TestGUIControlGroup, RenderExFollowsControlsAsTheyAreAddedAndRemoved)
+{
+  int renders = 0;
+  CGUIControlGroup ancestor;
+  auto* group = new CGUIControlGroup(0, 1, 0, 0, 100, 100);
+  auto* nested = new CGUIControlGroup(0, 2, 0, 0, 100, 100);
+  nested->AddControl(new CTestVideoControl(renders));
+  group->AddControl(nested);
+  ancestor.AddControl(group);
+
+  ancestor.RenderEx();
+  EXPECT_EQ(renders, 1);
+
+  ASSERT_TRUE(ancestor.RemoveControl(nested));
+  ancestor.RenderEx();
+  EXPECT_EQ(renders, 1);
+
+  ancestor.AddControl(nested);
+  ancestor.RenderEx();
+  EXPECT_EQ(renders, 2);
+
+  nested->ClearAll();
+  nested->AddControl(new CTestVideoControl(renders));
+  ancestor.RenderEx();
+  EXPECT_EQ(renders, 3);
 }

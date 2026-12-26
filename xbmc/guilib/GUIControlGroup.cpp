@@ -152,9 +152,30 @@ void CGUIControlGroup::Render()
 
 void CGUIControlGroup::RenderEx()
 {
-  for (auto *control : m_children)
-    control->RenderEx();
+  if (m_renderExControls > 0)
+  {
+    for (auto* control : m_children)
+      control->RenderEx();
+  }
   CGUIControl::RenderEx();
+}
+
+int CGUIControlGroup::RenderExControls(const CGUIControl* control)
+{
+  const GUICONTROLTYPES type = control->GetControlType();
+  if (type == GUICONTROL_VIDEO || type == GUICONTROL_GAME)
+    return 1;
+  if (control->IsGroup())
+    return static_cast<const CGUIControlGroup*>(control)->m_renderExControls;
+  return 0;
+}
+
+void CGUIControlGroup::AddRenderExControls(int count)
+{
+  if (count == 0)
+    return;
+  for (CGUIControl* group = this; group && group->IsGroup(); group = group->GetParentControl())
+    static_cast<CGUIControlGroup*>(group)->m_renderExControls += count;
 }
 
 bool CGUIControlGroup::OnAction(const CAction &action)
@@ -514,6 +535,7 @@ void CGUIControlGroup::AddControl(CGUIControl *control, int position /* = -1*/)
   control->SetControlStats(m_controlStats);
   control->SetPushUpdates(m_pushedUpdates);
   AddLookup(control);
+  AddRenderExControls(RenderExControls(control));
   SetInvalid();
 }
 
@@ -556,6 +578,7 @@ bool CGUIControlGroup::RemoveControl(const CGUIControl *control)
     {
       m_children.erase(it);
       RemoveLookup(child);
+      AddRenderExControls(-RenderExControls(child));
       child->SetParentControl(nullptr);
       SetInvalid();
       return true;
@@ -576,6 +599,8 @@ void CGUIControlGroup::ClearAll()
   }
   m_focusedControl = 0;
   m_children.clear();
+  // child groups have taken theirs off as they were deleted
+  AddRenderExControls(-m_renderExControls);
   ClearLookup();
   SetInvalid();
 }
