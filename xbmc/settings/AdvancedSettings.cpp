@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <cstdlib>
 #include <regex>
 #include <string>
 #include <vector>
@@ -182,6 +183,9 @@ std::string EscapeSpecialChars(const std::string& str)
 
 void CAdvancedSettings::Initialize()
 {
+  // Test builds only: lets a kit choose the hand-over without editing advancedsettings.xml.
+  m_guiPixelBufferUpload = getenv("KODI_PIXELBUFFERUPLOAD") != nullptr;
+
   if (m_initialized)
     return;
 
@@ -1309,6 +1313,7 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
     XMLUtils::GetBoolean(pElement, "fronttobackrendering", m_guiFrontToBackRendering);
     XMLUtils::GetBoolean(pElement, "geometryclear", m_guiGeometryClear);
     XMLUtils::GetBoolean(pElement, "asynctextureupload", m_guiAsyncTextureUpload);
+    XMLUtils::GetBoolean(pElement, "pixelbufferupload", m_guiPixelBufferUpload);
     XMLUtils::GetBoolean(pElement, "transparentvideolayout", m_guiVideoLayoutTransparent);
   }
 

@@ -117,6 +117,12 @@ public:
    */
   void LoadToGPUAsync();
 
+  /*!
+   * \brief Move the decoded pixels to where the render system can take them cheaply.
+   * Called on the thread that decoded them, which has no graphics context.
+   */
+  virtual void StagePixels() {}
+
   virtual void CreateTextureObject() = 0;
   virtual void DestroyTextureObject() = 0;
   virtual void LoadToGPU() = 0;

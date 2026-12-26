@@ -38,6 +38,7 @@ public:
   void CreateTextureObject() override;
   void DestroyTextureObject() override;
   void LoadToGPU() override;
+  void StagePixels() override;
   void BindToUnit(unsigned int unit) override;
   bool SupportsFormat(KD_TEX_FMT textureFormat, KD_TEX_SWIZ textureSwizzle) override;
 
@@ -50,6 +51,9 @@ protected:
   TextureFormat GetFormatGLES20(KD_TEX_FMT textureFormat);
   TextureFormat GetFormatGLES30(KD_TEX_FMT textureFormat);
 
+  void ReleasePixelBuffer();
+
   GLuint m_texture = 0;
+  GLuint m_pixelBuffer{0}; //!< mapped buffer holding the pixels once staged
   bool m_isGLESVersion30orNewer{false};
 };

@@ -123,6 +123,8 @@ bool CImageLoader::DoWork()
 
       if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAsyncTextureUpload)
         m_texture->LoadToGPUAsync();
+      else if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiPixelBufferUpload)
+        m_texture->StagePixels();
 
       return true;
     }
@@ -143,6 +145,8 @@ bool CImageLoader::DoWork()
 
   if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiAsyncTextureUpload)
     m_texture->LoadToGPUAsync();
+  else if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiPixelBufferUpload)
+    m_texture->StagePixels();
 
   return true;
 }

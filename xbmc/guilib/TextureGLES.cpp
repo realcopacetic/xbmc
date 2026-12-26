@@ -11,6 +11,7 @@
 #include "ServiceBroker.h"
 #include "guilib/TextureFormats.h"
 #include "guilib/TextureManager.h"
+#include "messaging/ApplicationMessenger.h"
 #include "rendering/GLExtensions.h"
 #include "rendering/RenderSystem.h"
 #include "rendering/gles/RenderSystemGLES.h"
@@ -21,7 +22,11 @@
 #include "utils/MemUtils.h"
 #include "utils/log.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
 #include <memory>
+#include <mutex>
 
 namespace
 {
@@ -180,18 +185,139 @@ std::unique_ptr<CTexture> CTexture::CreateTexture(unsigned int width,
   return std::make_unique<CGLESTexture>(width, height, format);
 }
 
+#if defined(GL_ES_VERSION_3_0)
+namespace
+{
+// Smaller pictures cost the main thread too little to be worth a buffer's fixed cost.
+constexpr size_t PIXEL_BUFFER_MIN_SIZE = 4 * 1024 * 1024;
+constexpr std::chrono::milliseconds PIXEL_BUFFER_WAIT{50};
+
+struct PixelBufferRequest
+{
+  size_t size{0};
+  GLuint buffer{0};
+  void* data{nullptr};
+  bool served{false};
+  bool abandoned{false};
+  std::mutex mutex;
+  std::condition_variable answered;
+  KODI::MESSAGING::ThreadMessageCallback message;
+};
+
+struct DroppedPixelBuffer
+{
+  KODI::MESSAGING::ThreadMessageCallback message;
+  GLuint buffer;
+};
+} // namespace
+#endif
+
 CGLESTexture::CGLESTexture(unsigned int width, unsigned int height, XB_FMT format)
   : CTexture(width, height, format)
 {
 #if defined(GL_ES_VERSION_3_0)
   m_isGLESVersion30orNewer =
       static_cast<CRenderSystemGLES*>(CServiceBroker::GetRenderSystem())->SupportsTextureSwizzle();
+
 #endif
 }
 
 CGLESTexture::~CGLESTexture()
 {
   DestroyTextureObject();
+#if defined(GL_ES_VERSION_3_0)
+  if (m_pixelBuffer)
+  {
+    // never drawn: the buffer has to go on the thread that owns the context
+    auto* dropped = new DroppedPixelBuffer{{}, m_pixelBuffer};
+    dropped->message.userptr = dropped;
+    dropped->message.callback = [](void* data)
+    {
+      std::unique_ptr<DroppedPixelBuffer> dropped(static_cast<DroppedPixelBuffer*>(data));
+      glDeleteBuffers(1, &dropped->buffer);
+    };
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &dropped->message);
+  }
+#endif
+}
+
+void CGLESTexture::StagePixels()
+{
+#if defined(GL_ES_VERSION_3_0)
+  const int formatType = m_textureFormat & KD_TEX_FMT_TYPE_MASK;
+  if (!m_isGLESVersion30orNewer || !m_pixels || m_bCacheMemory || IsMipmapped() ||
+      (formatType != KD_TEX_FMT_SDR && formatType != KD_TEX_FMT_HDR) ||
+      CServiceBroker::GetAppMessenger()->IsProcessThread())
+    return;
+
+  const size_t size = static_cast<size_t>(GetPitch()) * GetRows();
+  if (size < PIXEL_BUFFER_MIN_SIZE)
+    return;
+
+  // Only the thread with the context can make and map the buffer; any thread can fill it.
+  auto request = std::make_shared<PixelBufferRequest>();
+  request->size = size;
+  request->message.userptr = new std::shared_ptr<PixelBufferRequest>(request);
+  request->message.callback = [](void* data)
+  {
+    std::unique_ptr<std::shared_ptr<PixelBufferRequest>> owner(
+        static_cast<std::shared_ptr<PixelBufferRequest>*>(data));
+    PixelBufferRequest& request = **owner;
+    std::unique_lock lock(request.mutex);
+    if (request.abandoned)
+      return;
+
+    const auto start = std::chrono::steady_clock::now(); // test builds only
+    glGenBuffers(1, &request.buffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, request.buffer);
+    glBufferData(GL_PIXEL_UNPACK_BUFFER, request.size, nullptr, GL_STREAM_DRAW);
+    request.data = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, request.size,
+                                    GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    if (!request.data)
+    {
+      glDeleteBuffers(1, &request.buffer);
+      request.buffer = 0;
+    }
+    request.served = true;
+    request.answered.notify_one();
+    CLog::Log(LOGINFO, "PIXELBUFFER stage {} bytes {} us", request.size,
+              std::chrono::duration_cast<std::chrono::microseconds>(
+                  std::chrono::steady_clock::now() - start)
+                  .count());
+  };
+  CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &request->message);
+
+  {
+    std::unique_lock lock(request->mutex);
+    if (!request->answered.wait_for(lock, PIXEL_BUFFER_WAIT, [&] { return request->served; }))
+    {
+      // a busy main thread: hand over the old way rather than hold the picture back
+      request->abandoned = true;
+      CLog::LogF(LOGDEBUG, "no pixel buffer within {} ms, {}x{} goes the plain way",
+                 PIXEL_BUFFER_WAIT.count(), m_textureWidth, m_textureHeight);
+      return;
+    }
+  }
+  if (!request->data)
+    return;
+
+  std::memcpy(request->data, m_pixels, size);
+  KODI::MEMORY::AlignedFree(m_pixels);
+  m_pixels = nullptr;
+  m_pixelBuffer = request->buffer;
+#endif
+}
+
+void CGLESTexture::ReleasePixelBuffer()
+{
+#if defined(GL_ES_VERSION_3_0)
+  if (!m_pixelBuffer)
+    return;
+  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+  glDeleteBuffers(1, &m_pixelBuffer);
+  m_pixelBuffer = 0;
+#endif
 }
 
 void CGLESTexture::CreateTextureObject()
@@ -207,11 +333,38 @@ void CGLESTexture::DestroyTextureObject()
 
 void CGLESTexture::LoadToGPU()
 {
-  if (!m_pixels)
+  if (!m_pixels && !m_pixelBuffer)
   {
     // nothing to load - probably same image (no change)
     return;
   }
+#if defined(GL_ES_VERSION_3_0)
+  // Test builds only: lets a kit's script confirm which way this start hands pictures over.
+  static std::once_flag logged;
+  std::call_once(logged, [this]
+  {
+    CLog::Log(LOGINFO, "PIXELBUFFER upload={} gles3={}",
+              CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_guiPixelBufferUpload,
+              m_isGLESVersion30orNewer);
+  });
+  // Test builds only: what each hand-over of 256 KiB or more costs the main thread.
+  struct HandOverTimer
+  {
+    const CGLESTexture& texture;
+    const bool buffer;
+    const std::chrono::steady_clock::time_point start{std::chrono::steady_clock::now()};
+    ~HandOverTimer()
+    {
+      if (static_cast<size_t>(texture.GetPitch()) * texture.GetRows() >= 256 * 1024)
+        CLog::Log(LOGINFO, "PIXELBUFFER handover {}x{} buffer={} {} us", texture.GetWidth(),
+                  texture.GetHeight(), buffer,
+                  std::chrono::duration_cast<std::chrono::microseconds>(
+                      std::chrono::steady_clock::now() - start)
+                      .count());
+    }
+  } timer{*this, m_pixelBuffer != 0};
+#endif
+
   if (m_texture == 0)
   {
     // Have OpenGL generate a texture object handle for us
@@ -309,6 +462,7 @@ void CGLESTexture::LoadToGPU()
   if (glesFormat.internalFormat == GL_FALSE)
   {
     CLog::LogF(LOGDEBUG, "Failed to load texture. Unsupported format {}", m_textureFormat);
+    ReleasePixelBuffer();
     m_loadedToGPU = true;
     return;
   }
@@ -316,8 +470,17 @@ void CGLESTexture::LoadToGPU()
   const int formatType = m_textureFormat & KD_TEX_FMT_TYPE_MASK;
   if (formatType == KD_TEX_FMT_SDR || formatType == KD_TEX_FMT_HDR)
   {
+#if defined(GL_ES_VERSION_3_0)
+    if (m_pixelBuffer)
+    {
+      // the pixels are in the buffer already (StagePixels), so the driver only has to adopt them
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, m_pixelBuffer);
+      glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+    }
+#endif
     glTexImage2D(GL_TEXTURE_2D, 0, glesFormat.internalFormat, m_textureWidth, m_textureHeight, 0,
                  glesFormat.format, glesFormat.type, m_pixels);
+    ReleasePixelBuffer();
   }
   else
   {
