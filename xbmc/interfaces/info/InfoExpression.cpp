@@ -37,7 +37,7 @@ void InfoExpression::Initialize(CGUIInfoManager* infoMgr)
   if (!Parse(m_expression))
   {
     CLog::Log(LOGERROR, "Error parsing boolean expression {}", m_expression);
-    m_expression_tree = std::make_shared<InfoLeaf>(m_infoMgr->Register("false", 0), false);
+    m_steps = {{m_infoMgr->Register("false", 0), false, 1, 2}};
   }
 }
 
@@ -46,13 +46,24 @@ bool InfoExpression::Evaluate(int contextWindow, const CGUIListItem* item) const
   // use propagated context in case this info expression has the default context (i.e. if not tied to a specific window)
   // its value might depend on the context in which the evaluation was called
   int context = m_context == DEFAULT_CONTEXT ? contextWindow : m_context;
-  return m_expression_tree->Evaluate(context, item);
+  const size_t end = m_steps.size();
+  size_t step = 0;
+  while (step < end)
+  {
+    const Step& s = m_steps[step];
+    step = s.info->Get(context, item) != s.invert ? s.onTrue : s.onFalse;
+  }
+  return step == end;
 }
 
 /* Expressions are rewritten at parse time into a form which favours the
  * formation of groups of associative nodes. Evaluating a group stops at the
  * first node whose value renders the remainder of the group unnecessary (true
  * nodes for OR subexpressions, or false nodes for AND subexpressions).
+ *
+ * The tree is then flattened into its leaves in evaluation order, each with
+ * the leaf to continue at for either value, so that evaluating follows one
+ * array instead of the nodes.
  *
  * The modifications to the expression at parse time fall into two groups:
  * 1) Moving logical NOTs so that they are only applied to leaf nodes.
@@ -63,9 +74,11 @@ bool InfoExpression::Evaluate(int contextWindow, const CGUIListItem* item) const
  *    operations. So [A|B]|[C|D+[[E|F]|G] becomes A|B|C|[D+[E|F|G]].
  */
 
-bool InfoExpression::InfoLeaf::Evaluate(int contextWindow, const CGUIListItem* item)
+void InfoExpression::InfoLeaf::Flatten(std::vector<Step>& steps,
+                                       unsigned int onTrue,
+                                       unsigned int onFalse) const
 {
-  return m_invert ^ m_info->Get(contextWindow, item);
+  steps.push_back({m_info, m_invert, onTrue, onFalse});
 }
 
 InfoExpression::InfoAssociativeGroup::InfoAssociativeGroup(
@@ -90,19 +103,29 @@ void InfoExpression::InfoAssociativeGroup::Merge(const std::shared_ptr<InfoAssoc
                     std::make_move_iterator(other->m_children.end()));
 }
 
-bool InfoExpression::InfoAssociativeGroup::Evaluate(int contextWindow, const CGUIListItem* item)
+unsigned int InfoExpression::InfoAssociativeGroup::Size() const
 {
-  /* Handle either AND or OR by using the relation
-   * A AND B == !(!A OR !B)
-   * to convert ANDs into ORs
-   */
-  const bool use_and = (m_type == NODE_AND);
+  unsigned int size = 0;
+  for (const auto& child : m_children)
+    size += child->Size();
+  return size;
+}
+
+void InfoExpression::InfoAssociativeGroup::Flatten(std::vector<Step>& steps,
+                                                   unsigned int onTrue,
+                                                   unsigned int onFalse) const
+{
+  // A child that doesn't decide the group continues at the next child
+  unsigned int next = static_cast<unsigned int>(steps.size());
   for (const auto& child : m_children)
   {
-    if (use_and ^ child->Evaluate(contextWindow, item))
-      return !use_and;
+    next += child->Size();
+    const bool last = child == m_children.back();
+    if (m_type == NODE_AND)
+      child->Flatten(steps, last ? onTrue : next, onFalse);
+    else
+      child->Flatten(steps, onTrue, last ? onFalse : next);
   }
-  return use_and;
 }
 
 /* Expressions are parsed using the shunting-yard algorithm. Binary operators
@@ -293,6 +316,9 @@ bool InfoExpression::Parse(const std::string &expression)
   while (!operator_stack.empty())
     OperatorPop(operator_stack, invert, nodes);
 
-  m_expression_tree = nodes.top();
+  const InfoSubexpressionPtr& tree = nodes.top();
+  const unsigned int size = tree->Size();
+  m_steps.reserve(size);
+  tree->Flatten(m_steps, size, size + 1);
   return true;
 }

@@ -68,12 +68,24 @@ private:
     NODE_OR,
   } node_type_t;
 
+  // A leaf of the expression and the step to go to for each of its values
+  struct Step
+  {
+    InfoPtr info;
+    bool invert;
+    unsigned int onTrue;
+    unsigned int onFalse;
+  };
+
   // An abstract base class for nodes in the expression tree
   class InfoSubexpression
   {
   public:
     virtual ~InfoSubexpression(void) = default; // so we can destruct derived classes using a pointer to their base class
-    virtual bool Evaluate(int contextWindow, const CGUIListItem* item) = 0;
+    virtual unsigned int Size() const = 0;
+    virtual void Flatten(std::vector<Step>& steps,
+                         unsigned int onTrue,
+                         unsigned int onFalse) const = 0;
     virtual node_type_t Type() const=0;
   };
 
@@ -84,7 +96,10 @@ private:
   {
   public:
     InfoLeaf(InfoPtr info, bool invert) : m_info(std::move(info)), m_invert(invert) {}
-    bool Evaluate(int contextWindow, const CGUIListItem* item) override;
+    unsigned int Size() const override { return 1; }
+    void Flatten(std::vector<Step>& steps,
+                 unsigned int onTrue,
+                 unsigned int onFalse) const override;
     node_type_t Type() const override { return NODE_LEAF; }
 
   private:
@@ -99,7 +114,10 @@ private:
     InfoAssociativeGroup(node_type_t type, const InfoSubexpressionPtr &left, const InfoSubexpressionPtr &right);
     void AddChild(const InfoSubexpressionPtr &child);
     void Merge(const std::shared_ptr<InfoAssociativeGroup>& other);
-    bool Evaluate(int contextWindow, const CGUIListItem* item) override;
+    unsigned int Size() const override;
+    void Flatten(std::vector<Step>& steps,
+                 unsigned int onTrue,
+                 unsigned int onFalse) const override;
     node_type_t Type() const override { return m_type; }
 
   private:
@@ -110,7 +128,7 @@ private:
   static operator_t GetOperator(char ch);
   static void OperatorPop(std::stack<operator_t> &operator_stack, bool &invert, std::stack<InfoSubexpressionPtr> &nodes);
   bool Parse(const std::string &expression);
-  InfoSubexpressionPtr m_expression_tree;
+  std::vector<Step> m_steps;
 };
 
 };

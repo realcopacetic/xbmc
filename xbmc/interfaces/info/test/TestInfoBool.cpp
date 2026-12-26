@@ -88,3 +88,16 @@ TEST(TestInfoBool, ItemEvaluationPreservesConcurrentRefresh)
 
   infoMgr.GetInfoProviders().UnregisterProvider(&provider);
 }
+
+TEST(TestInfoBool, ExpressionPrecedenceAndNegation)
+{
+  CGUIInfoManager infoMgr;
+
+  EXPECT_TRUE(infoMgr.Register("true | false + false")->Get(0));
+  EXPECT_FALSE(infoMgr.Register("[true | false] + false")->Get(0));
+  EXPECT_TRUE(infoMgr.Register("false + true | true + true")->Get(0));
+  EXPECT_FALSE(infoMgr.Register("![true + true] | false")->Get(0));
+  EXPECT_TRUE(infoMgr.Register("![true + [false | false]] + true")->Get(0));
+  EXPECT_TRUE(infoMgr.Register("[false | [true + ![false | false]]] + !false")->Get(0));
+  EXPECT_FALSE(infoMgr.Register("true + [false | [false + true] | !true]")->Get(0));
+}
